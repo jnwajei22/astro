@@ -101,3 +101,16 @@ class Checks(unittest.TestCase):
             for item in ("GGUF signature", "1 functions", "1/1 rows", "FileNotFoundError"):
                 self.assertIn(item, out.getvalue())
             self.assertNotIn("private", out.getvalue())
+
+    @patch("awakening.ollama")
+    def test_identity_on_every_turn(self, api):
+        api.return_value = {"message": {"content": "Hello"}}
+        for name in ("llama3.2:latest", "dolphin-llama3:latest"):
+            session = a.Session(lambda messages: a.ollama_chat(name, messages))
+            for question in ("Who are you?", "Who am I?"):
+                session.ask(question)
+                payload = api.call_args.args[1]
+                self.assertEqual(payload["model"], name)
+                first = payload["messages"][0]
+                self.assertEqual(first["role"], "system")
+                self.assertIn("Justin Nwajei", first["content"])
