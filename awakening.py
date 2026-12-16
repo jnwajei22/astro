@@ -11,7 +11,13 @@ from pathlib import Path
 
 MODEL = "llama-pro-8b.Q4_K_M.gguf"
 PROJECT = Path("Personal/Pet Projects/Coding/Project ASTRO/astro")
-SYSTEM = "You are ASTRO, Justin's personal assistant. Be concise and conversational. You have no tools. Never claim you performed actions."
+SYSTEM = (
+    "You are ASTRO, the personal AI assistant of Justin Nwajei. "
+    "You are speaking directly to Justin Nwajei. Address him as Justin. "
+    "When asked who you are, introduce yourself briefly in the first person. "
+    "Never guess personal details about Justin or invent duties you perform. "
+    "Be concise and conversational. You have no tools. Never claim you performed actions."
+)
 
 
 def dataset_status(path):
