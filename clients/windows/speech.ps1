@@ -26,6 +26,10 @@ try {
         $idle = $job.mode -eq 'wake'
         $wake.Enabled = $idle
         $dictation.Enabled = !$idle
+        if (!$idle) {
+            $engine.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(950)
+            $engine.EndSilenceTimeoutAmbiguous = [TimeSpan]::FromMilliseconds(1400)
+        }
         $engine.SetInputToDefaultAudioDevice()
         try {
             $result = $engine.Recognize([TimeSpan]::FromSeconds(8))
@@ -34,7 +38,12 @@ try {
         if ($result -and (!$idle -or $result.Confidence -ge 0.75)) {
             $heard = $result.Text
         }
-        [Console]::WriteLine('TEXT ' + $heard)
+        if (!$idle -and $heard) {
+            $score = $result.Confidence.ToString([Globalization.CultureInfo]::InvariantCulture)
+            [Console]::WriteLine('SCORE ' + $score + ' ' + $heard)
+        } else {
+            [Console]::WriteLine('TEXT ' + $heard)
+        }
     }
 } catch {
     [Console]::WriteLine('ERROR ' + ($_.Exception.Message -replace '[\r\n]', ' '))
