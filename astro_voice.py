@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import threading
-from awakening import Session, ollama, ollama_chat
+from awakening import Session, ollama
 
 MODEL = 'llama3.2:latest'
 BRIDGE = Path(__file__).parent / 'clients/windows/speech.ps1'
@@ -59,12 +59,49 @@ class Speech:
 
     def listen(self, mode):
         result = self.send(mode)
+        self.confidence = None
+        if result.startswith('SCORE '):
+            _, score, raw = result.split(' ', 2)
+            self.confidence = float(score)
+            return raw.strip()
         if not result.startswith('TEXT '):
             raise RuntimeError('Unexpected speech response')
         return result[5:].strip()
 
     def say(self, text):
         self.send('say', text)
+
+
+def normalize(text):
+    import re
+    text = re.sub(r'\b(?:double[ -]?u|w)[ -]?(?:two|2)[ -]?(?:zero|oh|o|0)[ -]?(?:four|4)\b',
+                  'W204', text, flags=re.I)
+    text = re.sub(r'\bc[ -]?(?:three hundred|300|three (?:zero|oh) (?:zero|oh)|3 0 0)\b',
+                  'C300', text, flags=re.I)
+    return text
+
+
+def voice_chat(messages):
+    messages = [dict(messages[0]), *messages[1:]]
+    messages[0]['content'] += (
+        ' This is spoken conversation. Answer the latest request in one or two short '
+        'sentences unless asked for detail. If a transcript seems garbled, ask one '
+        'clarifying question. Never invent details to fill gaps.')
+    result = ollama('chat', {'model': MODEL, 'messages': messages, 'stream': False,
+                             'options': {'temperature': 0.2, 'num_predict': 128}})
+    return result['message']['content']
+
+
+def transcript(speech, raw, status):
+    score = getattr(speech, 'confidence', None)
+    label = f'Heard ({score:.2f})' if isinstance(score, (float, int)) else 'Heard'
+    status((label, raw))
+    if isinstance(score, (float, int)) and score < .40:
+        return None
+    clean = normalize(raw)
+    if clean != raw:
+        status(('Sent', clean))
+    return clean
 
 
 def converse(speech, session, stop, status):
@@ -82,12 +119,22 @@ def converse(speech, session, stop, status):
             status('Awake')
             speech.say('Yes?')
             continue
+        text = transcript(speech, text, status)
+        if text is None:
+            status(('Skipped', 'Low confidence. Nothing sent to the model.'))
+            status('Speaking')
+            speech.say('Could you repeat that?')
+            continue
         command = text.casefold().strip(' .?!,')
         if command in {'go to sleep', 'stand by', 'standby', 'stop listening'}:
             active = False
             continue
         if command in {'mute microphone', 'mute astro'}:
             return
+        if command in {'new conversation', 'start over'}:
+            session.history.clear()
+            speech.say('Starting fresh.')
+            continue
         status('Thinking')
         try:
             reply = session.ask(text)
@@ -95,6 +142,7 @@ def converse(speech, session, stop, status):
             reply = 'I could not reach the local model. Please try again.'
         if stop.is_set():
             break
+        status(('ASTRO', reply))
         status('Speaking')
         speech.say(reply)
 
@@ -122,7 +170,7 @@ class Worker:
                 return
             if self.speech.read() != 'READY':
                 raise RuntimeError('Windows speech failed to initialize.')
-            session = Session(lambda messages: ollama_chat(MODEL, messages))
+            session = Session(voice_chat)
             converse(self.speech, session, self.stop, self.status)
             self.status('Muted')
         except Exception as exc:
