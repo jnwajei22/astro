@@ -48,6 +48,9 @@ def pick(folder, key):
 def generate(path, folder, keys):
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    import onnxruntime
+    onnxruntime.disable_telemetry_events()
     import torch
     import soundfile as sf
     from qwen_tts import Qwen3TTSModel
