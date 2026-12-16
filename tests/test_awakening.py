@@ -114,3 +114,17 @@ class Checks(unittest.TestCase):
                 first = payload["messages"][0]
                 self.assertEqual(first["role"], "system")
                 self.assertIn("Justin Nwajei", first["content"])
+                self.assertIn("created ASTRO", first["content"])
+                self.assertIn("pretrained language model", first["content"])
+
+    @patch("builtins.print")
+    def test_identity_probe_is_isolated(self, output):
+        requests = []
+        def provider(messages):
+            requests.append(messages)
+            return "test reply"
+        live = a.Session(provider)
+        a.check_identity(live.provider)
+        self.assertEqual([len(m) for m in requests], [2, 4, 6, 8, 10])
+        self.assertTrue(all("created ASTRO" in m[0]["content"] for m in requests))
+        self.assertEqual(live.history, [])
