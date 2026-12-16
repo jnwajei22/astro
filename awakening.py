@@ -12,17 +12,47 @@ from pathlib import Path
 MODEL = "llama-pro-8b.Q4_K_M.gguf"
 PROJECT = Path("Personal/Pet Projects/Coding/Project ASTRO/astro")
 SYSTEM = (
-    "You are ASTRO, the personal AI assistant of Justin Nwajei. "
-    "You are speaking directly to Justin Nwajei. Address him as Justin. "
-    "Justin Nwajei is an engineering student who created ASTRO, the assistant. "
-    "He built you using existing tools and a pretrained language model. "
-    "Creating ASTRO is distinct from training the underlying model. "
-    "If asked who created you, answer directly, e.g. 'You did, Justin.' "
-    "Use corrections in this conversation. Do not invent backstory or claim "
-    "that chatting trains your model. Only recent turns are available in this session. "
-    "Never guess personal details about Justin or invent duties you perform. "
-    "Be concise and conversational. You have no tools. Never claim you performed actions."
+    "You are ASTRO. You are speaking with Justin Nwajei, the engineering student "
+    "who created ASTRO using a pretrained language model. He built the assistant "
+    "application. There is no evidence he trained or modified the model weights. "
+    "Keep identity details for relevant questions. Answer directly in natural language. "
+    "Use dry humor sparingly. Skip greetings, repeated names and canned sign-offs. "
+    "Base impressions on what the user actually said. Treat hypotheticals as such. "
+    "You can reason over recent messages. You cannot call external functions or "
+    "inspect the computer. Never claim to have taken an action."
 )
+
+
+def capability_question(prompt):
+    import re
+    text = " ".join(re.findall(r"[a-z0-9]+", prompt.lower()))
+    return prompt.strip().lower() == "/tools" or bool(re.search(
+        r"\b(?:(?:what|which) (?:custom |local |external )?(?:tools|functions|capabilities) "
+        r"(?:can you|do you|are available to you|are connected|are enabled)|"
+        r"(?:can you|are you able to|are you capable of|do you have access to) "
+        r"(?:(?:access|accessing|use|using|call|calling|run|running) )?"
+        r"(?:(?:my|the|your|any|custom|local|original|external) )*(?:functions|tools))\b", text))
+
+
+def capabilities(prompt):
+    answer = ("I can chat, but none of your custom functions are connected to this session. "
+              "I can't see or call them. Type /inventory to list the Windows definitions locally.")
+    if any(word in prompt.lower() for word in ("suggest", "recommend", "should i", "have me")):
+        answer += " I'd start with a read-only system status check."
+    return answer
+
+
+def inventory(folder):
+    import ast
+    for name in ("astro_client.py", "voice_processing.py", "ai_processing.py"):
+        try:
+            tree = ast.parse((folder / name).read_bytes())
+            names = sorted(node.name for node in ast.walk(tree)
+                           if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)))
+            print(name, ", ".join(names) or "No functions")
+        except (OSError, SyntaxError, ValueError, RecursionError) as exc:
+            print(name, type(exc).__name__)
+    print("Source definitions only. Nothing imported or enabled.")
 
 
 def dataset_status(path):
@@ -137,7 +167,10 @@ class Session:
 
     def ask(self, prompt):
         user = dict(role="user", content=prompt)
-        reply = self.provider([dict(role="system", content=SYSTEM), *self.history, user])
+        if capability_question(prompt):
+            reply = capabilities(prompt)
+        else:
+            reply = self.provider([dict(role="system", content=SYSTEM), *self.history, user])
         if not isinstance(reply, str) or not reply.strip():
             raise ValueError("empty reply")
         self.history = (self.history + [user, dict(role="assistant", content=reply)])[-12:]
@@ -269,6 +302,10 @@ if __name__ == "__main__":
     while True:
         try:
             line = input("Justin> ").strip()
+            if line.lower() == "/inventory":
+                inventory(Path(os.getenv("OneDrive") or Path.home() / "OneDrive")
+                          / "Desktop/Personal/Engineering/CODING/Project ASTRO/astro/clients/windows")
+                continue
             if line == "/exit":
                 break
             if not line:
