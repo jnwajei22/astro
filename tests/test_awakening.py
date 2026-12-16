@@ -76,3 +76,28 @@ class Checks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch("sys.stdout", new_callable=io.StringIO) as out:
             a.doctor(a.Path(root))
             self.assertIn("CPU: Test\nRAM GiB: 32\nGPU", out.getvalue())
+
+    @patch("awakening.ollama")
+    def test_ollama(self, api):
+        api.return_value = {"models": [{"name":"chat"}, {"name":"x:cloud"},
+                                       {"name":"remote","remote_host":"example"}]}
+        self.assertEqual(a.installed(), ["chat"])
+        api.return_value = {"message":{"content":"hello"}}
+        self.assertEqual(a.ollama_chat("chat", []), "hello")
+        self.assertFalse(api.call_args.args[1]["stream"])
+
+    def test_recovery(self):
+        import io
+        with tempfile.TemporaryDirectory() as root, patch("sys.stdout", new_callable=io.StringIO) as out:
+            base = a.Path(root)
+            (base / a.MODEL).write_bytes(b"GGUF")
+            p = base / "Project ASTRO/astro/clients/windows"
+            p.mkdir(parents=True)
+            (p / "astro_client.py").write_text("raise RuntimeError()\ndef hello(): pass")
+            d = base / "Project ASTRO/astro_datasets/basic"
+            d.mkdir(parents=True)
+            (d / "astro_voice_ai_queries.json").write_text('[{"input":"private","output":"ok"}]')
+            a.recover(base)
+            for item in ("GGUF signature", "1 functions", "1/1 rows", "FileNotFoundError"):
+                self.assertIn(item, out.getvalue())
+            self.assertNotIn("private", out.getvalue())
