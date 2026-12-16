@@ -59,3 +59,20 @@ class Checks(unittest.TestCase):
         script, data = ps.call_args.args
         self.assertNotIn("$(example)", script)
         self.assertEqual(data, b"$(example)")
+
+    def test_scan(self):
+        with tempfile.TemporaryDirectory() as root:
+            p = a.Path(root) / "moved"
+            p.mkdir()
+            for name in ("OTHER.GGUF", "dataset_old.json", "astro_client.py", "other.txt"):
+                (p / name).touch()
+            self.assertEqual(a.search(root), 3)
+
+    @patch("awakening.shutil.which", return_value=None)
+    @patch("awakening.sys.platform", "win32")
+    @patch("awakening.powershell", return_value="CPU: Test\r\nRAM GiB: 32\r\nGPU")
+    def test_windows_lines(self, ps, which):
+        import io
+        with tempfile.TemporaryDirectory() as root, patch("sys.stdout", new_callable=io.StringIO) as out:
+            a.doctor(a.Path(root))
+            self.assertIn("CPU: Test\nRAM GiB: 32\nGPU", out.getvalue())
