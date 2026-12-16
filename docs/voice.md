@@ -22,3 +22,14 @@ The client writes no recordings or transcripts. The model server has its own set
 
 Test evidence: simulated voice flow, timeout, mute, failure recovery and model selection.
 Windows audio, false activations, latency, launch at sign-in and real conversations are pending.
+
+## Comparing speech and text
+
+Heard displays the raw Windows transcript with its confidence score. Below 0.40
+the request is skipped. This initial cutoff requires testing on your microphone.
+Sent appears when a spoken W204 or C300 variant was normalized. If absent on
+an accepted question, Heard is the input. Say "start over" to clear voice history.
+The visible transcript stays on screen across mode changes until Quit.
+Text stops the speech process and starts an independent conversation using
+the same model settings. Voice starts another fresh session.
+Use the same first question in each mode to compare recognition and model behavior.
