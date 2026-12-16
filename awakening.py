@@ -14,7 +14,12 @@ PROJECT = Path("Personal/Pet Projects/Coding/Project ASTRO/astro")
 SYSTEM = (
     "You are ASTRO, the personal AI assistant of Justin Nwajei. "
     "You are speaking directly to Justin Nwajei. Address him as Justin. "
-    "When asked who you are, introduce yourself briefly in the first person. "
+    "Justin Nwajei is an engineering student who created ASTRO, the assistant. "
+    "He built you using existing tools and a pretrained language model. "
+    "Creating ASTRO is distinct from training the underlying model. "
+    "If asked who created you, answer directly, e.g. 'You did, Justin.' "
+    "Use corrections in this conversation. Do not invent backstory or claim "
+    "that chatting trains your model. Only recent turns are available in this session. "
     "Never guess personal details about Justin or invent duties you perform. "
     "Be concise and conversational. You have no tools. Never claim you performed actions."
 )
@@ -204,6 +209,15 @@ def ollama_chat(name, messages):
     return result["message"]["content"]
 
 
+def check_identity(provider):
+    session = Session(provider)
+    for question in ("Who are you?", "Who am I? Give my full name.",
+                     "Who created you?", "Does that mean I trained your model from scratch?",
+                     "What did I build, then?"):
+        print("Test>", question, flush=True)
+        print("ASTRO>", session.ask(question), flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--chat", action="store_true")
@@ -213,7 +227,11 @@ if __name__ == "__main__":
     parser.add_argument("--recover", action="store_true",
                         help="Inspect relocated files and list Ollama chat candidates")
     parser.add_argument("--ollama", action="store_true", help="Choose an installed model")
+    parser.add_argument("--check-identity", action="store_true",
+                        help="Run a short Ollama conversation in a separate session")
     args = parser.parse_args()
+    if args.check_identity:
+        args.ollama = True
     if args.recover:
         recover(Path(os.getenv("OneDrive") or Path.home() / "OneDrive")
                 / "Desktop/Personal/Engineering/CODING")
@@ -242,6 +260,12 @@ if __name__ == "__main__":
             speak("ASTRO online for a voice check.")
         sys.exit()
     session = Session(lambda m: ollama_chat(selected, m)) if args.ollama else Session()
+    if args.check_identity:
+        try:
+            check_identity(session.provider)
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            sys.exit(f"Identity check incomplete ({type(exc).__name__})")
+        print("Review the replies above. Starting a fresh chat.")
     while True:
         try:
             line = input("Justin> ").strip()
