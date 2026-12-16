@@ -48,19 +48,49 @@ def powershell(script, data=None):
                           check=True, timeout=90).stdout.decode(errors="replace").strip()
 
 
-def doctor():
+def search(root):
+    skipped = 0
+    found = 0
+
+    def error(_):
+        nonlocal skipped
+        skipped += 1
+
+    print("Searching by filename only...", flush=True)
+    for folder, dirs, names in os.walk(root, onerror=error):
+        dirs[:] = [d for d in dirs if d.lower() not in
+                   {".git", "node_modules", "venv", ".venv", "__pycache__"}
+                   and not getattr(os.path, "isjunction", lambda p: False)(Path(folder) / d)]
+        for name in names:
+            key = name.lower()
+            if (key.endswith(".gguf") or key in {"astro_client.py", "voice_processing.py",
+                    "ai_processing.py", "training_template.csv"} or
+                    (key.endswith((".json", ".jsonl", ".csv")) and
+                     any(term in key for term in ("dataset", "astro", "training_data")))):
+                found += 1
+                print(Path(folder, name).relative_to(root))
+    print(f"{found} candidates, {skipped} traversal errors")
+    return found
+
+
+def doctor(scan=None):
     print(platform.system(), platform.machine(), "Python", platform.python_version())
     if sys.platform == "win32":
         try:
-            print(powershell("(Get-CimInstance Win32_Processor).Name; "
-                             "[math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB); "
-                             "(Get-CimInstance Win32_VideoController).Name").replace("\n", " | "))
-            print("Above: CPU | RAM GiB | display adapters")
+            info = powershell("'CPU: ' + (Get-CimInstance Win32_Processor).Name; "
+                              "'RAM GiB: ' + [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB); "
+                              "(Get-CimInstance Win32_VideoController).Name")
+            print(*info.splitlines(), sep="\n")
             if shutil.which("nvidia-smi"):
                 print(subprocess.check_output(["nvidia-smi", "--query-gpu=name,memory.total",
                                                "--format=csv"], timeout=10, text=True))
         except (OSError, subprocess.SubprocessError):
             print("Hardware probe incomplete")
+    if scan is not None:
+        for program in ("llama-server", "ollama"):
+            print(program, "on PATH" if shutil.which(program) else "not on PATH")
+        search(scan)
+        return
     home = Path.home()
     roots = [home / "OneDrive", home]
     if os.getenv("OneDrive"):
@@ -114,9 +144,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--chat", action="store_true")
     parser.add_argument("--speak", action="store_true")
+    parser.add_argument("--scan", nargs="?", const=Path.home(), type=Path,
+                        help="Search filenames under your profile or a specified directory")
     args = parser.parse_args()
     if not args.chat:
-        doctor()
+        doctor(args.scan)
         if args.speak:
             speak("ASTRO online for a voice check.")
         sys.exit()
