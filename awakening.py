@@ -140,19 +140,102 @@ def speak(text):
                "$voice.Speak([Console]::In.ReadToEnd())", text.encode())
 
 
+def recover(root):
+    import ast
+    project = root / "Project ASTRO"
+    model = root / MODEL
+    files = [model]
+    for client in ("windows", "linux", "macos_ios"):
+        for name in ("astro_client.py", "voice_processing.py", "ai_processing.py"):
+            files.append(project / "astro/clients" / client / name)
+    for category in ("ai_queries", "email_operations", "file_operations",
+                     "remote_operations", "system_commands"):
+        files.append(project / "astro_datasets/basic" / f"astro_voice_{category}.json")
+    for path in files:
+        print(path.relative_to(root), end=": ", flush=True)
+        try:
+            size = path.stat().st_size
+            if path == model:
+                print(size, "bytes,", inspect_file(path))
+            elif size > 32 * 1024**2:
+                print("over 32 MiB, skipped")
+            elif path.suffix == ".py":
+                tree = ast.parse(path.read_bytes())
+                funcs = [n for n in ast.walk(tree)
+                         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                print(size, "bytes,", len(tree.body), "statements,", len(funcs), "functions")
+            else:
+                data = json.loads(path.read_bytes())
+                if isinstance(data, list):
+                    print(dataset_status(path))
+                elif isinstance(data, dict):
+                    print(len(data), "top-level keys, list lengths:",
+                          [len(v) for v in data.values() if isinstance(v, list)][:10])
+                else:
+                    print("unexpected JSON type")
+        except (OSError, SyntaxError, ValueError, RecursionError) as exc:
+            print(type(exc).__name__)
+
+
+def ollama(route, payload=None):
+    body = None if payload is None else json.dumps(payload).encode()
+    req = urllib.request.Request("http://127.0.0.1:11434/api/" + route, body,
+                                 {"Content-Type": "application/json"})
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with client.open(req, timeout=120 if body else 5) as response:
+        return json.loads(response.read(1048576))
+
+
+def installed():
+    return [m["name"] for m in ollama("tags")["models"]
+            if not m.get("remote_host") and not m.get("remote_model")
+            and "cloud" not in m["name"].lower() and "embed" not in m["name"].lower()]
+
+
+def ollama_chat(name, messages):
+    result = ollama("chat", {"model": name, "messages": messages, "stream": False,
+                             "options": {"num_predict": 384}})
+    return result["message"]["content"]
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--chat", action="store_true")
     parser.add_argument("--speak", action="store_true")
     parser.add_argument("--scan", nargs="?", const=Path.home(), type=Path,
                         help="Search filenames under your profile or a specified directory")
+    parser.add_argument("--recover", action="store_true",
+                        help="Inspect relocated files and list Ollama chat candidates")
+    parser.add_argument("--ollama", action="store_true", help="Choose an installed model")
     args = parser.parse_args()
+    if args.recover:
+        recover(Path(os.getenv("OneDrive") or Path.home() / "OneDrive")
+                / "Desktop/Personal/Engineering/CODING")
+    if args.recover or args.ollama:
+        try:
+            names = installed()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            sys.exit(f"Ollama unavailable ({type(exc).__name__}). Open Ollama and retry.")
+        if not names:
+            sys.exit("No local Ollama chat candidates found. No model imported.")
+        for i, name in enumerate(names, 1):
+            print(i, name)
+        if not args.ollama:
+            sys.exit()
+        choice = input("Model number or Enter to quit: ").strip()
+        if not choice:
+            sys.exit()
+        if choice not in {str(i) for i in range(1, len(names)+1)}:
+            sys.exit("Invalid selection")
+        selected = names[int(choice)-1]
+        args.chat = True
+        print("Type /exit to quit. Only enter non-sensitive test prompts.")
     if not args.chat:
         doctor(args.scan)
         if args.speak:
             speak("ASTRO online for a voice check.")
         sys.exit()
-    session = Session()
+    session = Session(lambda m: ollama_chat(selected, m)) if args.ollama else Session()
     while True:
         try:
             line = input("Justin> ").strip()
@@ -171,4 +254,4 @@ if __name__ == "__main__":
         except (KeyboardInterrupt, EOFError):
             break
         except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
-            print("Check local chat server on port 8080:", type(exc).__name__)
+            print("Check Ollama" if args.ollama else "Check port 8080", type(exc).__name__)
