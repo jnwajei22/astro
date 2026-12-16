@@ -128,3 +128,20 @@ class Checks(unittest.TestCase):
         self.assertEqual([len(m) for m in requests], [2, 4, 6, 8, 10])
         self.assertTrue(all("created ASTRO" in m[0]["content"] for m in requests))
         self.assertEqual(live.history, [])
+
+    def test_capabilities(self):
+        s = a.Session(lambda m: self.fail("Unexpected inference"))
+        for q in ("/tools", "What functions can you call?",
+                  "are you capable of accessing the functions i created that are at your disposal?"):
+            self.assertIn("none of your custom functions", s.ask(q))
+        self.assertFalse(a.capability_question("How do Python functions work?"))
+        self.assertNotIn("You did, Justin", a.SYSTEM)
+
+    def test_static_inventory(self):
+        import io
+        with tempfile.TemporaryDirectory() as folder, patch("sys.stdout", new_callable=io.StringIO) as out:
+            p = a.Path(folder)
+            (p / "astro_client.py").write_text("raise RuntimeError()\nasync def test_fn(): pass")
+            a.inventory(p)
+            self.assertIn("test_fn", out.getvalue())
+            self.assertIn("FileNotFoundError", out.getvalue())
